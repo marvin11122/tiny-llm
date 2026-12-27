@@ -51,3 +51,8 @@ Build-Skript:
 ## Tests
 
 `go test ./...` — Tokenizer, TrainStep/Save/Load-Roundtrip, deterministisches Sampling.
+
+## Bekannte Einschränkungen
+
+- Die Gradienten des komplexen Backwards (Attention/FFN/RMSNorm) sind nicht vollständig gegen Finite-Differenzen validiert (float32-Toleranz); `gelu`/`geluGrad` wurden dagegen gegen zentrale Differenzen verifiziert (siehe `internal/model/primitive_test.go`).
+- Das Modell ist klein (Dim 64, 2 Blöcke); die Lernrate ist begrenzt, Perplexity sinkt von ~57 (uniform) auf ~38.

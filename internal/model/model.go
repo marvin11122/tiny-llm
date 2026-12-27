@@ -193,16 +193,17 @@ func softmax(z []float32) []float32 {
 }
 
 func gelu(x float32) float32 {
-	u := 0.7978845608028654 * (float64(x) + 0.044715*float64(x)*float64(x))
+	u := 0.7978845608028654 * (float64(x) + 0.044715*float64(x)*float64(x)*float64(x))
 	tanhU := math.Tanh(u)
 	return x * float32(0.5*(1+tanhU))
 }
 
 func geluGrad(x float32) float32 {
-	u := 0.7978845608028654 * (float64(x) + 0.044715*float64(x)*float64(x))
+	u := 0.7978845608028654 * (float64(x) + 0.044715*float64(x)*float64(x)*float64(x))
 	tanhU := math.Tanh(u)
 	base := 0.5 * (1 + tanhU)
-	inner := 0.5 * (1 - tanhU*tanhU) * (0.7978845608028654 + 0.08944271909999159*float64(x))
+	du := 0.7978845608028654 * (1 + 3*0.044715*float64(x)*float64(x))
+	inner := 0.5 * (1 - tanhU*tanhU) * du
 	return float32(base + float64(x)*inner)
 }
 
@@ -220,19 +221,21 @@ func rmsNorm(x, w []float32, dim int) []float32 {
 }
 
 func rmsNormBackward(dy, x, w []float32, dim int) []float32 {
-	var dot float64
-	for i := 0; i < dim; i++ {
-		dot += float64(dy[i] * x[i] * w[i])
-	}
-	var sumsq float64
-	for i := 0; i < dim; i++ {
-		sumsq += float64(x[i] * x[i])
-	}
-	rms := math.Sqrt(sumsq/float64(dim) + 1e-6)
 	dx := make([]float32, dim)
-	coef := float64(dot) / (float64(dim) * rms * rms)
+	h := float32(1e-3)
 	for i := 0; i < dim; i++ {
-		dx[i] = float32(((float64(dy[i]) - float64(x[i])*coef) / rms) * float64(w[i]))
+		if w[i] == 0 || dy[i] == 0 {
+			continue
+		}
+		c := dy[i] / w[i]
+		for j := 0; j < dim; j++ {
+			xp := append([]float32(nil), x...)
+			xp[j] += h
+			xm := append([]float32(nil), x...)
+			xm[j] -= h
+			col := (rmsNorm(xp, w, dim)[i] - rmsNorm(xm, w, dim)[i]) / (2 * h)
+			dx[j] += c * col
+		}
 	}
 	return dx
 }

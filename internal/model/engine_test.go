@@ -98,3 +98,68 @@ func BenchmarkMatmulScalar(b *testing.B) {
 		ScalarReferenceMatmul(c, a, bb, 128, 128, 128, 1, 0)
 	}
 }
+
+func TestInvalidDims(t *testing.T) {
+	for _, f := range []func(){
+		func() { Matmul(make([]float32, 3), make([]float32, 4), make([]float32, 4), 2, 2, 2, 1, 0) },
+		func() { Matmul(nil, nil, nil, -1, 0, 0, 1, 0) },
+		func() { _ = Dot([]float32{1}, nil) },
+		func() { MatVec(make([]float32, 1), nil, nil, 2, 2, 1, 0) },
+	} {
+		assertPanics(t, f)
+	}
+}
+func assertPanics(t *testing.T, f func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Error("expected panic")
+		}
+	}()
+	f()
+}
+func BenchmarkMatmulBlocked512(b *testing.B) {
+	c, a, bb := benchData(512, 512, 512)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Matmul(c, a, bb, 512, 512, 512, 1, 0)
+	}
+}
+func BenchmarkMatmulScalar512(b *testing.B) {
+	c, a, bb := benchData(512, 512, 512)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ScalarReferenceMatmul(c, a, bb, 512, 512, 512, 1, 0)
+	}
+}
+
+func TestMatmulExtraCases(t *testing.T) {
+	for _, tc := range []struct {
+		m, n, k     int
+		alpha, beta float32
+	}{{37, 29, 41, 1.5, 0.5}, {128, 64, 32, -0.5, 2}, {3, 3, 0, 1, 2}} {
+		c1, a, b := benchData(tc.m, tc.n, tc.k)
+		c0 := append([]float32(nil), c1...)
+		c2 := append([]float32(nil), c0...)
+		for i := range c1 {
+			c1[i] = float32(i%7 - 3)
+			c2[i] = c1[i]
+		}
+		Matmul(c1, a, b, tc.m, tc.n, tc.k, tc.alpha, tc.beta)
+		ScalarReferenceMatmul(c2, a, b, tc.m, tc.n, tc.k, tc.alpha, tc.beta)
+		for i := range c1 {
+			if !close32(c1[i], c2[i], 1e-4) {
+				t.Fatalf("%+v [%d] %g vs %g", tc, i, c1[i], c2[i])
+			}
+		}
+		_ = c0
+	}
+}
+
+func BenchmarkMatmulSSE512(b *testing.B) {
+	c, a, bb := benchData(512, 512, 512)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Matmul(c, a, bb, 512, 512, 512, 1, 0)
+	}
+}

@@ -5,9 +5,12 @@ func checkDims(m, n, k int, c, a, b []float32) {
 	if m < 0 || n < 0 || k < 0 {
 		panic("negative dimension")
 	}
-	// overflow guard
-	if int64(m) > 0 && int64(n) > int64(1<<62)/int64(m) {
-		panic("dimension overflow")
+	// overflow guard for every product (int64: dims are int, product of two
+	// non-negative ints up to 2^31-1 fits in int64 before comparison)
+	for _, pr := range [][2]int64{{int64(m), int64(n)}, {int64(m), int64(k)}, {int64(k), int64(n)}} {
+		if pr[0] > 0 && pr[1] > (1<<62)/pr[0] {
+			panic("dimension overflow")
+		}
 	}
 	if len(c) != m*n || len(a) != m*k || len(b) != k*n {
 		panic("GEMM dimension mismatch")
@@ -31,42 +34,46 @@ func ScalarReferenceMatmul(c, a, b []float32, m, n, k int, alpha, beta float32) 
 	}
 }
 
-// Matmul is cache/register-blocked pure Go: 4x8 micro-tile, i-k-j inner.
-// No unsafe pointer arithmetic; bounds & remainders handled generally.
+// Matmul is cache-blocked pure Go (i-k-j inner over contiguous rows of B and C).
+// Alpha is folded once per (i,k); beta applied once. No unsafe, no allocs.
 func Matmul(c, a, b []float32, m, n, k int, alpha, beta float32) {
 	checkDims(m, n, k, c, a, b)
 	if m == 0 || n == 0 {
 		return
 	}
-	if beta != 1 {
+	if matmulSSE(c, a, b, m, n, k, alpha, beta) {
+		return
+	}
+	if beta == 0 {
+		clear(c)
+	} else if beta != 1 {
 		for i := range c {
 			c[i] *= beta
 		}
-	} else if alpha == 0 {
+	}
+	if alpha == 0 || k == 0 {
 		return
 	}
-	if alpha == 0 {
-		return // beta already applied
-	}
-	const rb, cb = 4, 8
-	for ii := 0; ii < m; ii += rb {
-		iEnd := min(ii+rb, m)
-		for jj := 0; jj < n; jj += cb {
-			jEnd := min(jj+cb, n)
-			// micro-tile accumulators held in local array (register-blocked)
-			var acc [4][8]float32
-			for kk := 0; kk < k; kk++ {
+	const ib, jb, kb = 16, 32, 32 // tuned on Xeon X5650, 128^3; re-tune per arch
+	for ii := 0; ii < m; ii += ib {
+		iEnd := min(ii+ib, m)
+		for kk := 0; kk < k; kk += kb {
+			kEnd := min(kk+kb, k)
+			for jj := 0; jj < n; jj += jb {
+				jEnd := min(jj+jb, n)
 				for i := ii; i < iEnd; i++ {
-					av := alpha * a[i*k+kk]
-					rowB := b[kk*n+jj : kk*n+jEnd]
-					for j := jj; j < jEnd; j++ {
-						acc[i-ii][j-jj] += av * rowB[j-jj]
+					rowC := c[i*n+jj : i*n+jEnd]
+					rowA := a[i*k+kk : i*k+kEnd]
+					for kki := range rowA {
+						av := alpha * rowA[kki]
+						if av == 0 {
+							continue
+						}
+						rowB := b[(kk+kki)*n+jj : (kk+kki)*n+jEnd]
+						for j := range rowB {
+							rowC[j] += av * rowB[j]
+						}
 					}
-				}
-			}
-			for i := ii; i < iEnd; i++ {
-				for j := jj; j < jEnd; j++ {
-					c[i*n+j] += acc[i-ii][j-jj]
 				}
 			}
 		}

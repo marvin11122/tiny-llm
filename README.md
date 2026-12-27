@@ -56,3 +56,10 @@ Build-Skript:
 
 - Die Gradienten des komplexen Backwards (Attention/FFN/RMSNorm) sind nicht vollständig gegen Finite-Differenzen validiert (float32-Toleranz); `gelu`/`geluGrad` wurden dagegen gegen zentrale Differenzen verifiziert (siehe `internal/model/primitive_test.go`).
 - Das Modell ist klein (Dim 64, 2 Blöcke); die Lernrate ist begrenzt, Perplexity sinkt von ~57 (uniform) auf ~38.
+
+## Ship-Status (v1.0.0)
+- CI: Go (vet/test/race, cgo an+aus) + Ports (ASM/Lisp/Lean4) — CI-Snippet in `docs/ci.yml.snippet` (Push der Workflow-Datei braucht `workflow`-Scope)
+- GEMM-Engine: `internal/model/engine*.go`, SSE4.2-Microkernel (cgo, runtime-gated) mit Pure-Go-Fallback; Zahlen in `PERFORMANCE.md`
+- Ports: `ports/asm` (SSE4.2-ASM), `ports/lisp` (SBCL), `ports/lean4` (bewiesene Sätze) — je `./run.sh`
+- Release: `make release` → `dist/tinyllm-linux-amd64.tar.gz`
+- Lizenz: MIT (`LICENSE`)

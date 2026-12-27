@@ -1,0 +1,24 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24' }
+      - run: gofmt -l . | tee /tmp/fmt.txt; test ! -s /tmp/fmt.txt
+      - run: go vet ./...
+      - run: go test ./...
+      - run: CGO_ENABLED=0 go test ./...
+      - run: go test -race ./internal/model/
+      - run: go build ./...
+  ports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sbcl gcc
+      - run: sh ports/asm/run.sh
+      - run: sh ports/lisp/run.sh
+      - run: curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.37.1
+      - run: export PATH="$HOME/.elan/bin:$PATH" && sh ports/lean4/run.sh
